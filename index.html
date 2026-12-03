@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dotted Point Cloud Walk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* Layout: full-bleed point cloud on black; scan readout top-left; one compact control card bottom-left (full width on phones). Single dark look by choice. */
+:root {
+  --void: #000000;
+  --ink: #dce2d8;
+  --ink-dim: rgba(220, 226, 216, .6);
+  --card: rgba(10, 13, 10, .72);
+  --edge: rgba(220, 226, 216, .14);
+  --accent: #a6cf8e;
+  --font-display: "Chakra Petch", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+/* .panel and .nogl set display: grid, which would otherwise beat the browser's own [hidden] rule */
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--void); color: var(--ink); font-family: var(--font-display); overflow: hidden; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+canvas.dragging { cursor: grabbing; }
+canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+#hud {
+  position: fixed; left: 14px; top: 12px; margin: 0; pointer-events: none;
+  font: 11px/1.5 var(--font-data); color: var(--ink-dim); letter-spacing: .04em; white-space: pre;
+}
+
+.menu-btn {
+  position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px; color: var(--ink);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.menu-btn:hover { border-color: var(--ink-dim); }
+.menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.menu-btn .bars { position: relative; width: 18px; height: 12px; }
+.menu-btn .bars span {
+  position: absolute; left: 0; width: 100%; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .2s ease, opacity .2s ease, top .2s ease;
+}
+.menu-btn .bars span:nth-child(1) { top: 0; }
+.menu-btn .bars span:nth-child(2) { top: 5px; }
+.menu-btn .bars span:nth-child(3) { top: 10px; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(1) { top: 5px; transform: rotate(45deg); }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(2) { opacity: 0; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(3) { top: 5px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .menu-btn .bars span { transition: none; } }
+
+.panel {
+  position: fixed; left: 16px; bottom: calc(16px + 44px + 8px + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100% - 100px); overflow-y: auto;
+  width: min(300px, calc(100% - 32px));
+  display: grid; gap: 10px; padding: 14px;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.panel h1 { margin: 0; font-size: .95rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.field { display: grid; gap: 4px; }
+.field-label, .row label { font-family: var(--font-data); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-dim); }
+.row { display: grid; grid-template-columns: 82px 1fr 48px; align-items: center; gap: 8px; }
+.row input[type="range"] { width: 100%; accent-color: var(--accent); min-width: 0; }
+.row output { font-family: var(--font-data); font-size: .72rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.panel input:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; border: 1px solid var(--edge); border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.seg button {
+  font: 500 .8rem/1 var(--font-display); color: var(--ink-dim);
+  background: transparent; border: 0; border-radius: 6px; padding: 7px 8px; cursor: pointer;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { color: var(--void); background: var(--accent); }
+.note { margin: 0; font-family: var(--font-data); font-size: .66rem; line-height: 1.5; color: var(--ink-dim); }
+
+@media (max-width: 480px) {
+  .panel { width: calc(100% - 32px); gap: 8px; padding: 12px; }
+}
+
+.hint {
+  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  margin: 0; max-width: calc(100% - 92px); text-align: right;
+  font-family: var(--font-data); font-size: .7rem; letter-spacing: .04em; color: var(--ink-dim);
+  pointer-events: none; transition: opacity .6s ease;
+}
+.hint.gone { opacity: 0; }
+
+.nogl {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  text-align: center; color: var(--ink-dim); font-size: .95rem;
+}
+</style>
+</head>
+<body>
+
+<canvas id="c" tabindex="0" aria-label="A forest path made of about three million scanned points. The camera walks the path, the far end twists into a vortex and unwinds, then the view cuts to a tunnel and a raised verge. Drag to look around; space pauses, R restarts."></canvas>
+
+<p id="hud" aria-hidden="true">scanning…</p>
+
+<button class="menu-btn" id="menu" type="button" aria-label="Settings" aria-expanded="false" aria-controls="panel">
+  <span class="bars" aria-hidden="true"><span></span><span></span><span></span></span>
+</button>
+
+<form class="panel" id="panel" autocomplete="off" hidden>
+  <h1>Dotted Point Cloud Walk</h1>
+  <div class="field">
+    <span class="field-label" id="play-label">Playback</span>
+    <div class="seg" role="group" aria-labelledby="play-label">
+      <button type="button" id="pause" aria-pressed="false">Pause</button>
+      <button type="button" id="restart">Restart</button>
+    </div>
+  </div>
+  <div class="field">
+    <span class="field-label" id="pts-label">Points</span>
+    <div class="seg" role="group" aria-labelledby="pts-label">
+      <button type="button" id="pts-light" data-density="0.35" aria-pressed="false">Light</button>
+      <button type="button" id="pts-medium" data-density="0.6" aria-pressed="false">Medium</button>
+      <button type="button" id="pts-full" data-density="1" aria-pressed="true">Full</button>
+    </div>
+  </div>
+  <div class="row"><label for="speed">Walk speed</label><input id="speed" type="range" min="0.25" max="2" step="0.05" value="1"><output for="speed" id="speed-v">1.00×</output></div>
+  <div class="row"><label for="vortex">Vortex</label><input id="vortex" type="range" min="0" max="1.5" step="0.05" value="1"><output for="vortex" id="vortex-v">1.00×</output></div>
+  <p class="note" id="note">Building the point cloud…</p>
+</form>
+
+<p class="hint" id="hint">Drag to look · space to pause · R to restart</p>
+
+<div class="nogl" id="nogl" hidden>This page needs WebGL. Turn on hardware acceleration in your browser, then reload.</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------------------
+// Deterministic helpers (ported 1:1 to pointcloud_walk.py, the Python terminal version)
+// ---------------------------------------------------------------------------
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hash3(x, y, z) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1440662683)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function noise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+  const a = hash3(xi, yi, zi), b = hash3(xi + 1, yi, zi);
+  const c = hash3(xi, yi + 1, zi), d = hash3(xi + 1, yi + 1, zi);
+  const e = hash3(xi, yi, zi + 1), f = hash3(xi + 1, yi, zi + 1);
+  const g = hash3(xi, yi + 1, zi + 1), h = hash3(xi + 1, yi + 1, zi + 1);
+  const x1 = a + (b - a) * u, x2 = c + (d - c) * u, x3 = e + (f - e) * u, x4 = g + (h - g) * u;
+  const y1 = x1 + (x2 - x1) * v, y2 = x3 + (x4 - x3) * v;
+  return y1 + (y2 - y1) * w;
+}
+function fbm(x, y, z) {
+  return 0.5 * noise3(x, y, z) + 0.3 * noise3(x * 2.03 + 11.1, y * 2.03, z * 2.03)
+       + 0.2 * noise3(x * 4.1, y * 4.1 + 7.7, z * 4.1);
+}
+function smooth(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+// ---------------------------------------------------------------------------
+// The path: a gently winding forest track. s = metres along it, u = metres to
+// the right of its centre line, y = world height.
+// ---------------------------------------------------------------------------
+const S0 = -12, S1 = 180;
+const pathX = (s) => 2.6 * Math.sin(s * 0.045) + 1.2 * Math.sin(s * 0.113 + 1.7);
+const pathDX = (s) => 0.117 * Math.cos(s * 0.045) + 0.1356 * Math.cos(s * 0.113 + 1.7);
+const pathY = (s) => 0.35 * Math.sin(s * 0.061 + 0.4) + 0.18 * Math.sin(s * 0.17);
+function groundH(s, u) {
+  const a = Math.abs(u);
+  return pathY(s)
+    - 0.035 * Math.exp(-(((a - 0.55) / 0.16) ** 2))          // two wheel ruts
+    + 0.22 * smooth(1.3, 3.0, a) + 0.018 * Math.max(0, a - 3) // raised verges, banks
+    + 0.5 * (noise3(s * 0.12, u * 0.12, 3.7) - 0.5) * smooth(1.6, 4.5, a);
+}
+function toWorld(s, u, y, out) {
+  const dx = pathDX(s), il = 1 / Math.sqrt(1 + dx * dx);
+  out[0] = pathX(s) + il * u; out[1] = y; out[2] = -s + dx * il * u;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Point buffers
+// ---------------------------------------------------------------------------
+class Buf {
+  constructor(cap) { this.cap = cap; this.n = 0; this.p = new Float32Array(cap * 3); this.c = new Float32Array(cap * 3); this.s = new Float32Array(cap); }
+  push(x, y, z, r, g, b, sz) {
+    if (this.n >= this.cap) {
+      const cap = this.cap * 2;
+      const p = new Float32Array(cap * 3); p.set(this.p); this.p = p;
+      const c = new Float32Array(cap * 3); c.set(this.c); this.c = c;
+      const s = new Float32Array(cap); s.set(this.s); this.s = s;
+      this.cap = cap;
+    }
+    const i = this.n++, j = i * 3;
+    this.p[j] = x; this.p[j + 1] = y; this.p[j + 2] = z;
+    this.c[j] = r; this.c[j + 1] = g; this.c[j + 2] = b; this.s[i] = sz;
+  }
+}
+const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+// ---------------------------------------------------------------------------
+// Layout: trees (trunk + two levels of branches), foliage clumps, bushes.
+// Uses only the layout RNG so the ASCII version gets the identical forest.
+// ---------------------------------------------------------------------------
+function buildLayout() {
+  const L = mulberry32(1337);
+  const tubes = [], blobs = [];
+  const tmp = [0, 0, 0];
+  for (const side of [-1, 1]) {
+    let s = S0 + L() * 2;
+    while (s < S1) {
+      s += 1.2 + L() * 2.6;
+      const back = L() < 0.3;
+      const u = side * (back ? 8 + L() * 9 : 2.3 + Math.pow(L(), 1.4) * 5.5);
+      const H = back ? 7 + L() * 7 : 6 + L() * 8;
+      const r0 = 0.1 + L() * 0.22;
+      const inward = back ? L() * 1.2 : 0.8 + L() * 2.4;
+      const dx = pathDX(s), il = 1 / Math.sqrt(1 + dx * dx);
+      const rv = [il, 0, dx * il];                       // world "right" at s
+      const tp = [-side * rv[0], 0, -side * rv[2]];      // horizontal towards the path
+      const light = norm([tp[0], 0.35, tp[2]]);
+      const B = toWorld(s, u, groundH(s, u) - 0.1, [0, 0, 0]);
+      const E = [B[0] + tp[0] * inward + (L() - 0.5) * 1.6, B[1] + H, B[2] + tp[2] * inward + (L() - 0.5) * 1.6];
+      const M = [B[0] + tp[0] * inward * 0.2 + (L() - 0.5) * 1.0, B[1] + H * 0.5, B[2] + tp[2] * inward * 0.2 + (L() - 0.5) * 1.0];
+      const trunk = { B, M, E, r0, r1: r0 * 0.35, light, flare: 1 };
+      tubes.push(trunk);
+      const green = L();
+      const nb = 3 + Math.floor(L() * 5);
+      for (let k = 0; k < nb; k++) {
+        const t0 = 0.4 + L() * 0.55;
+        const O = bez(trunk, t0);
+        const ang = L() * Math.PI * 2;
+        const dir = norm([Math.cos(ang) * 0.8 + tp[0] * 0.6, 0.5 + L() * 0.8, Math.sin(ang) * 0.8 + tp[2] * 0.6]);
+        const len = (1.2 + L() * 3.2) * (H / 10);
+        const sag = L() * 0.25;
+        const rb = (r0 * (1 - 0.65 * t0)) * 0.55;
+        const br = {
+          B: O,
+          M: [O[0] + dir[0] * len * 0.5 + (L() - 0.5) * 0.5, O[1] + dir[1] * len * 0.5 + (L() - 0.5) * 0.5, O[2] + dir[2] * len * 0.5 + (L() - 0.5) * 0.5],
+          E: [O[0] + dir[0] * len, O[1] + dir[1] * len - sag * len, O[2] + dir[2] * len],
+          r0: rb, r1: rb * 0.3, light, flare: 0,
+        };
+        tubes.push(br);
+        const nsub = 1 + Math.floor(L() * 3);
+        for (let q = 0; q < nsub; q++) {
+          const t1 = 0.4 + L() * 0.5;
+          const O2 = bez(br, t1);
+          const d2 = norm([dir[0] + (L() - 0.5) * 1.8, dir[1] + 0.3 + (L() - 0.5) * 0.6, dir[2] + (L() - 0.5) * 1.8]);
+          const l2 = len * (0.3 + L() * 0.35);
+          const rs = rb * 0.45;
+          const sb = {
+            B: O2,
+            M: [O2[0] + d2[0] * l2 * 0.5, O2[1] + d2[1] * l2 * 0.5 + 0.1, O2[2] + d2[2] * l2 * 0.5],
+            E: [O2[0] + d2[0] * l2, O2[1] + d2[1] * l2, O2[2] + d2[2] * l2],
+            r0: rs, r1: rs * 0.4, light, flare: 0,
+          };
+          tubes.push(sb);
+          if (L() < 0.8) blobs.push(makeBlob(L, sb.E, 0.6 + L() * 1.2, 0.72, light, green, 0));
+        }
+        if (L() < 0.65) blobs.push(makeBlob(L, br.E, 0.8 + L() * 1.3, 0.72, light, green, 0));
+      }
+      const ntop = 1 + Math.floor(L() * 2);
+      for (let k = 0; k < ntop; k++) {
+        const c = bez(trunk, 0.85 + L() * 0.15);
+        c[0] += (L() - 0.5) * 1.5; c[1] += L() * 0.8; c[2] += (L() - 0.5) * 1.5;
+        blobs.push(makeBlob(L, c, 1.0 + L() * 1.4, 0.7, light, green, 0));
+      }
+    }
+    // bushes along the verge
+    s = S0 + L();
+    while (s < S1) {
+      s += 0.9 + L() * 2.2;
+      const u = side * (1.75 + Math.pow(L(), 1.5) * 4.5);
+      const R = 0.35 + L() * 0.9;
+      const dx = pathDX(s), il = 1 / Math.sqrt(1 + dx * dx);
+      const light = norm([-side * il, 0.25, -side * dx * il]);
+      const c = toWorld(s, u, groundH(s, u) + R * 0.45, tmp.slice());
+      blobs.push(makeBlob(L, c, R, 0.62, light, L() * 0.6, 1));
+    }
+    // understory: leafy walls 1-6 m up that close the corridor into a tunnel
+    s = S0 + L();
+    while (s < S1) {
+      s += 0.6 + L() * 1.3;
+      const u = side * (1.9 + L() * 2.4);
+      const R = 0.8 + L() * 1.3;
+      const dx = pathDX(s), il = 1 / Math.sqrt(1 + dx * dx);
+      const light = norm([-side * il, -0.1, -side * dx * il]);
+      const c = toWorld(s, u, groundH(s, u) + 0.6 + L() * 5.0, tmp.slice());
+      blobs.push(makeBlob(L, c, R, 0.8, light, 0.3 + L() * 0.7, 0));
+    }
+  }
+  return { tubes, blobs };
+}
+function bez(tb, t) {
+  const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t;
+  return [a * tb.B[0] + b * tb.M[0] + c * tb.E[0], a * tb.B[1] + b * tb.M[1] + c * tb.E[1], a * tb.B[2] + b * tb.M[2] + c * tb.E[2]];
+}
+function makeBlob(L, c, R, squash, light, green, bush) {
+  const nsub = 8 + Math.floor(L() * 12);
+  const subs = [];
+  for (let i = 0; i < nsub; i++) {
+    const th = L() * Math.PI * 2, ph = Math.acos(2 * L() - 1), rr = R * 0.62 * Math.sqrt(L());
+    subs.push([c[0] + Math.sin(ph) * Math.cos(th) * rr, c[1] + Math.cos(ph) * rr * squash, c[2] + Math.sin(ph) * Math.sin(th) * rr, R * (0.22 + L() * 0.22)]);
+  }
+  return { subs, light, green, bush, seed: L() * 100 };
+}
+
+// ---------------------------------------------------------------------------
+// Scatter: turn the layout into points. D = density multiplier.
+// ---------------------------------------------------------------------------
+function scatter(D) {
+  const R = mulberry32(9001);
+  const { tubes, blobs } = buildLayout();
+  const P = new Buf(1 << 20), DU = new Buf(1 << 14);
+  const segs = [];  // [x0,y0,z0,x1,y1,z1,b]
+  const w = [0, 0, 0];
+  const span = S1 - S0;
+
+  const counts = {};
+  // 1. the track itself: bright, fine grain, scan rows, sunlit patches
+  const nPath = Math.round(D * span * 800);
+  for (let i = 0; i < nPath; i++) {
+    let s = S0 + R() * span;
+    if (R() < 0.55) s = Math.round(s / 0.045) * 0.045 + (R() - 0.5) * 0.008;
+    const u = (R() * 2 - 1) * 1.55, a = Math.min(1, Math.abs(u) / 1.55);
+    const y = groundH(s, u) + (R() - 0.5) * 0.012;
+    const tex = fbm(s * 1.3, u * 1.3, 1.1);
+    const patch = smooth(0.42, 0.68, fbm(s * 0.06, u * 0.25, 5.3));
+    const b = (0.16 + 0.2 * (1 - a * a)) * (0.5 + 0.9 * tex) * (0.5 + 1.2 * patch);
+    toWorld(s, u, y, w);
+    P.push(w[0], w[1], w[2], 0.95 * b, 0.96 * b, 0.93 * b, 0.011);
+  }
+  counts.path = P.n;
+  // 2. grass strands on the verges
+  const nGrass = Math.round(D * span * 150);
+  for (let i = 0; i < nGrass; i++) {
+    const s = S0 + R() * span, side = R() < 0.5 ? -1 : 1;
+    const u = side * (1.35 + Math.pow(R(), 1.6) * 2.2);
+    const y0 = groundH(s, u), ht = 0.06 + R() * R() * 0.5;
+    const lx = (R() - 0.5) * 0.25, lz = (R() - 0.5) * 0.25;
+    const k = 3 + Math.floor(R() * 5);
+    const g = 0.09 + 0.16 * (1 - smooth(1.35, 3.5, Math.abs(u))) + R() * 0.05;
+    toWorld(s, u, y0, w);
+    for (let j = 0; j < k; j++) {
+      const f = j / k;
+      P.push(w[0] + lx * f * f, y0 + ht * f, w[2] + lz * f * f, 0.66 * g, 0.76 * g, 0.58 * g, 0.018);
+    }
+  }
+  counts.grass = P.n - counts.path;
+  // 3. forest floor: litter, fading out to the sides
+  const nFloor = Math.round(D * span * 900);
+  for (let i = 0; i < nFloor; i++) {
+    const s = S0 + R() * span, side = R() < 0.5 ? -1 : 1;
+    const u = side * (1.9 + 19 * Math.pow(R(), 1.7));
+    const tex = fbm(s * 0.9, u * 0.9, 9.2);
+    const b = (0.05 + 0.13 * tex) * (1.2 - 0.6 * smooth(3, 20, Math.abs(u)));
+    toWorld(s, u, groundH(s, u) + R() * 0.04, w);
+    P.push(w[0], w[1], w[2], 0.8 * b, 0.79 * b, 0.74 * b, 0.026);
+  }
+  counts.floor = P.n - counts.path - counts.grass;
+  // 4. trunks and branches (bark-grooved tubes, lit from the path side)
+  for (const tb of tubes) {
+    const len = Math.hypot(tb.E[0] - tb.B[0], tb.E[1] - tb.B[1], tb.E[2] - tb.B[2]);
+    const area = Math.PI * (tb.r0 + tb.r1) * len;
+    const n = Math.max(Math.round(D * len * 22), Math.round(D * area * 150));
+    for (let i = 0; i < n; i++) {
+      const t = R(), th = R() * Math.PI * 2;
+      const c = bez(tb, t);
+      const a1 = 2 * (1 - t), a2 = 2 * t;
+      const T = norm([a1 * (tb.M[0] - tb.B[0]) + a2 * (tb.E[0] - tb.M[0]), a1 * (tb.M[1] - tb.B[1]) + a2 * (tb.E[1] - tb.M[1]), a1 * (tb.M[2] - tb.B[2]) + a2 * (tb.E[2] - tb.M[2])]);
+      const e1 = norm(Math.abs(T[1]) > 0.9 ? cross(T, [1, 0, 0]) : cross(T, [0, 1, 0]));
+      const e2 = cross(T, e1);
+      const ct = Math.cos(th), st = Math.sin(th);
+      const nx = ct * e1[0] + st * e2[0], ny = ct * e1[1] + st * e2[1], nz = ct * e1[2] + st * e2[2];
+      const groove = noise3(ct * 1.6 + c[0], st * 1.6, t * len * 0.7);
+      let r = (tb.r0 + (tb.r1 - tb.r0) * t) * (0.82 + 0.36 * groove);
+      if (tb.flare) r *= 1 + 0.7 * Math.exp(-t * len * 1.6);
+      const lam = Math.max(0, nx * tb.light[0] + ny * tb.light[1] + nz * tb.light[2]);
+      const b = (0.06 + 0.4 * lam * lam + 0.05 * R()) * (0.75 + 0.5 * groove);
+      P.push(c[0] + nx * r, c[1] + ny * r, c[2] + nz * r, 0.86 * b, 0.86 * b, 0.82 * b, 0.02);
+    }
+  }
+  counts.wood = P.n - counts.path - counts.grass - counts.floor;
+  // 5. foliage clumps and bushes: lumpy shells of points, green towards the light
+  for (const bl of blobs) {
+    for (const sb of bl.subs) {
+      const rs = sb[3];
+      const n = Math.round(D * rs * rs * (bl.bush ? 460 : 420));
+      for (let i = 0; i < n; i++) {
+        const th = R() * Math.PI * 2, cz = 2 * R() - 1, sz = Math.sqrt(1 - cz * cz);
+        const nx = sz * Math.cos(th), ny = cz, nz = sz * Math.sin(th);
+        const nn = fbm(nx * 1.7 + bl.seed, ny * 1.7 + sb[0] * 0.3, nz * 1.7 + sb[2] * 0.3);
+        const fuzz = R() < 0.08;
+        const r = rs * (fuzz ? 1 + R() * 0.5 : 0.9 + 0.1 * R()) * (0.7 + 0.6 * nn);
+        const px = sb[0] + nx * r, py = sb[1] + ny * r * 0.85, pz = sb[2] + nz * r;
+        const leaf = noise3(px * 2.8, py * 2.8, pz * 2.8);
+        if (leaf < 0.38 && !fuzz) continue;  // gaps between leaf masses
+        const lam = Math.max(0, nx * bl.light[0] + ny * bl.light[1] + nz * bl.light[2]);
+        let b = (0.12 + 0.75 * lam + 0.2 * Math.max(0, ny)) * (0.35 + 0.9 * leaf) * (fuzz ? 0.6 : 1);
+        if (bl.bush) b *= 0.8;
+        const g = Math.min(1, Math.max(0, 0.25 + 0.45 * bl.green + 0.3 * ny + 0.5 * (nn - 0.5)));
+        const cr = 0.74 + (0.46 - 0.74) * g, cg = 0.76 + (0.7 - 0.76) * g, cb = 0.72 + (0.38 - 0.72) * g;
+        P.push(px, py, pz, cr * b, cg * b, cb * b, 0.019);
+      }
+    }
+  }
+  counts.foliage = P.n - counts.path - counts.grass - counts.floor - counts.wood;
+  counts.tubes = tubes.length; counts.blobs = blobs.length;
+  // 6. dust motes hanging in the air (square points), a few bright big ones
+  const nDust = Math.round(span * 40);
+  for (let i = 0; i < nDust; i++) {
+    const s = S0 + R() * span, u = (R() * 2 - 1) * 16;
+    const big = R() < 0.012;
+    const y = groundH(s, u) + 0.3 + Math.pow(R(), 1.3) * 16;
+    const b = big ? 0.8 + R() * 0.2 : 0.35 + R() * 0.55;
+    toWorld(s, u, y, w);
+    DU.push(w[0], w[1], w[2], b, b, b * 0.96, big ? 0.075 + R() * 0.04 : 0.022 + R() * 0.02);
+  }
+  // 7. stars: a dome that travels with the camera (flagged by negative size)
+  for (let i = 0; i < 2600; i++) {
+    const th = R() * Math.PI * 2, cy = 0.02 + R() * 0.98, sy = Math.sqrt(1 - cy * cy);
+    const b = 0.25 + Math.pow(R(), 3) * 0.75;
+    DU.push(sy * Math.cos(th), cy, sy * Math.sin(th), b, b, b, -(1.2 + R() * 1.6));
+  }
+  // 8. streaks: ground scan rays and dust trails, laid along the track direction
+  const addStreak = (s, u, y, len, b) => {
+    const pieces = Math.max(1, Math.ceil(len / 1.2));
+    let a = toWorld(s, u, y, [0, 0, 0]);
+    for (let k = 1; k <= pieces; k++) {
+      const s2 = s + (len * k) / pieces;
+      const yy = y + (groundH(s2, u) - groundH(s, u)) * (y - groundH(s, u) < 0.05 ? 1 : 0);
+      const e = toWorld(s2, u, yy, [0, 0, 0]);
+      segs.push(a[0], a[1], a[2], e[0], e[1], e[2], b * (1 - (k - 1) / pieces * 0.5));
+      a = e;
+    }
+  };
+  const nRay = Math.round(span * 52);
+  for (let i = 0; i < nRay; i++) {
+    const s = S0 + R() * span;
+    const u = (R() * 2 - 1) * (R() < 0.45 ? 2.2 : 26);
+    addStreak(s, u, groundH(s, u) + 0.01, 0.5 + R() * R() * 5, 0.18 + 0.45 * R());
+  }
+  const nTrail = Math.round(span * 12);
+  for (let i = 0; i < nTrail; i++) {
+    const s = S0 + R() * span, u = (R() * 2 - 1) * 14;
+    addStreak(s, u, groundH(s, u) + 1 + R() * 15, 0.4 + R() * 2.4, 0.06 + 0.16 * R());
+  }
+  return { P, DU, segs: new Float32Array(segs), counts };
+}
+
+// ---------------------------------------------------------------------------
+// Shaders: the swirl twists view space around the axis through the camera and
+// the vanishing point; the twist grows with depth so near ground stays put.
+// ---------------------------------------------------------------------------
+const SWIRL = /* glsl */`
+uniform float uTwist;
+uniform vec2 uCenter;
+uniform float uTime;
+uniform float uPx;
+uniform float uFog;
+vec3 swirl(vec3 p) {
+  float d = max(-p.z, 1e-3);
+  vec2 c = uCenter * d;
+  vec2 q = p.xy - c;
+  float w = smoothstep(2.5, 20.0, d);
+  float rn = length(q) / d;
+  float ang = uTwist * w * (0.12 + 1.5 * exp(-rn * rn / 0.16));
+  float cs = cos(ang), sn = sin(ang);
+  q = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+  float tn = clamp(uTwist / 6.0, 0.0, 1.0);
+  q *= 1.0 - 0.22 * tn * w;
+  // open an eye: mid-depth points near the axis are pushed out onto a rim
+  float eye = 0.1 * tn * smoothstep(6.0, 18.0, d) * (1.0 - smoothstep(32.0, 46.0, d));
+  q *= (rn + eye) / max(rn, 1e-4);
+  return vec3(c + q, p.z);
+}
+// light at the end of the tunnel: boost points near the vanishing axis, mid-far away
+uniform float uGlow;
+float glow(vec3 p) {
+  float d = max(-p.z, 1e-3);
+  vec2 q = p.xy / d - uCenter;
+  return 1.0 + uGlow * exp(-dot(q, q) / 0.012) * smoothstep(8.0, 22.0, d);
+}
+float fade(float d, float fogDist) {
+  return exp(-pow(d / fogDist, 2.0)) * smoothstep(0.2, 1.4, d);
+}
+// scanner falloff: the cloud is sparse and dark right at the walker's feet
+float nearDim(float d) { return 0.25 + 0.75 * smoothstep(0.8, 6.0, d); }`;
+
+const scanMat = new THREE.ShaderMaterial({
+  uniforms: { uTwist: { value: 0 }, uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uPx: { value: 500 }, uFog: { value: 40 }, uGain: { value: 2.4 }, uGlow: { value: 0 } },
+  vertexShader: SWIRL + /* glsl */`
+    attribute vec3 color;
+    attribute float aSize;
+    varying vec3 vC;
+    varying float vA;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      float gl = glow(mv.xyz);
+      mv.xyz = swirl(mv.xyz);
+      float d = -mv.z;
+      gl_Position = projectionMatrix * mv;
+      float ps = aSize * uPx / max(d, 0.05);
+      float a = fade(d, uFog) * nearDim(d) * gl;
+      if (ps < 1.0) { a *= ps * ps; ps = 1.0; }
+      gl_PointSize = min(ps, 3.0);
+      vC = color;
+      vA = a;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform float uGain;
+    varying vec3 vC;
+    varying float vA;
+    void main() {
+      vec2 c = gl_PointCoord - 0.5;
+      float r = dot(c, c) * 4.0;
+      if (r > 1.0) discard;
+      gl_FragColor = vec4(vC * uGain * (1.0 - r * 0.6), vA);
+    }`,
+  transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+
+const dustMat = new THREE.ShaderMaterial({
+  uniforms: { uTwist: { value: 0 }, uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uPx: { value: 500 }, uFog: { value: 34 }, uCam: { value: new THREE.Vector3() }, uPR: { value: 1 }, uGlow: { value: 0 } },
+  vertexShader: SWIRL + /* glsl */`
+    attribute vec3 color;
+    attribute float aSize;
+    uniform vec3 uCam;
+    uniform float uPR;
+    varying vec3 vC;
+    varying float vA;
+    void main() {
+      bool star = aSize < 0.0;
+      vec3 wp = star ? uCam + position * 400.0 : position;
+      vec4 mv = viewMatrix * vec4(wp, 1.0);
+      mv.xyz = swirl(mv.xyz);
+      float d = -mv.z;
+      gl_Position = projectionMatrix * mv;
+      float tw = 0.75 + 0.25 * sin(uTime * (1.3 + fract(position.x * 7.13) * 2.0) + position.z * 3.1);
+      float ps, a;
+      if (star) { ps = -aSize * uPR; a = tw; }
+      else { ps = aSize * uPx / max(d, 0.05); a = fade(d, uFog) * tw; }
+      if (ps < 1.0) { a *= ps * ps; ps = 1.0; }
+      gl_PointSize = min(ps, 7.0 * uPR);
+      vC = color;
+      vA = a;
+    }`,
+  fragmentShader: /* glsl */`
+    varying vec3 vC;
+    varying float vA;
+    void main() { gl_FragColor = vec4(vC, vA); }`,
+  transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+
+const streakMat = new THREE.ShaderMaterial({
+  uniforms: { uTwist: { value: 0 }, uCenter: { value: new THREE.Vector2() }, uTime: { value: 0 }, uPx: { value: 500 }, uFog: { value: 24 }, uStreak: { value: 1 }, uGlow: { value: 0 } },
+  vertexShader: SWIRL + /* glsl */`
+    attribute float aB;
+    uniform float uStreak;
+    varying float vA;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      mv.xyz = swirl(mv.xyz);
+      gl_Position = projectionMatrix * mv;
+      vA = aB * uStreak * fade(-mv.z, uFog);
+    }`,
+  fragmentShader: /* glsl */`
+    varying float vA;
+    void main() { gl_FragColor = vec4(vec3(0.92, 0.94, 0.92), vA); }`,
+  transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const mats = [scanMat, dustMat, streakMat];
+
+// ---------------------------------------------------------------------------
+// Shots: one cycle = low walk (twist in, unwind) -> tunnel push -> verge crane.
+// Hard cuts between shots.
+// ---------------------------------------------------------------------------
+const CYCLE = 22, WALK = 13, TUNNEL = 4.5;
+function shotAt(t) {
+  const k = Math.floor(t / CYCLE);
+  let lt = t - k * CYCLE;
+  const base = 18 + ((k * 41) % 90);
+  if (lt < WALK) {
+    const s = base + 1.35 * lt;
+    return { name: 'walk', lt, s, u: 0.3, h: 1.15 + 0.025 * Math.sin(lt * 11), ts: s + 10, tu: -3.6, th: -0.2, streak: 1, glow: 1.2, gain: 2.4,
+      twist: 6.2 * smooth(2.5, 7.5, lt) * (1 - smooth(9.6, 12.7, lt)), cs: 30 };
+  }
+  lt -= WALK;
+  if (lt < TUNNEL) {
+    const s = base + 24 + 0.9 * lt;
+    return { name: 'tunnel', lt, s, u: 0, h: 1.35, ts: s + 20, tu: 0, th: 1.1, twist: 0, cs: 30, streak: 1, glow: 2.0, gain: 2.4 };
+  }
+  lt -= TUNNEL;
+  const s = base + 33 + 0.7 * lt;
+  return { name: 'verge', lt, s, u: -2.4, h: 4.2 + 0.1 * lt, ts: s + 9, tu: 2.2, th: 0.6, twist: 0, cs: 30, streak: 0.15, glow: 0, gain: 3.8 };
+}
+
+// ---------------------------------------------------------------------------
+// Scene
+// ---------------------------------------------------------------------------
+const hud = document.getElementById('hud');
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+} catch (err) {
+  document.getElementById('nogl').hidden = false;
+  throw err;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.setClearColor(0x000000, 1);
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 600);
+
+function pointsFrom(buf, mat) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(buf.p.subarray(0, buf.n * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(buf.c.subarray(0, buf.n * 3), 3));
+  g.setAttribute('aSize', new THREE.BufferAttribute(buf.s.subarray(0, buf.n), 1));
+  const o = new THREE.Points(g, mat);
+  o.frustumCulled = false;
+  return o;
+}
+function streaksFrom(segs) {
+  const n = segs.length / 7;
+  const pos = new Float32Array(n * 6), ab = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 6; k++) pos[i * 6 + k] = segs[i * 7 + k];
+    ab[i * 2] = segs[i * 7 + 6]; ab[i * 2 + 1] = segs[i * 7 + 6] * 0.35;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aB', new THREE.BufferAttribute(ab, 1));
+  const o = new THREE.LineSegments(g, streakMat);
+  o.frustumCulled = false;
+  return o;
+}
+
+// Build (or rebuild at another density) the whole cloud. The layout is the same at every density;
+// only the number of points scattered over it changes.
+const note = document.getElementById('note');
+const layers = [];
+let world, genMs = 0, totalPoints = 0, totalSegs = 0, density = 1;
+function build(D) {
+  for (const o of layers) { scene.remove(o); o.geometry.dispose(); }
+  layers.length = 0;
+  const t0 = performance.now();
+  world = scatter(D);
+  genMs = performance.now() - t0;
+  density = D;
+  layers.push(pointsFrom(world.P, scanMat), pointsFrom(world.DU, dustMat), streaksFrom(world.segs));
+  for (const o of layers) scene.add(o);
+  totalPoints = world.P.n + world.DU.n;
+  totalSegs = world.segs.length / 7;
+  note.textContent = `${totalPoints.toLocaleString('en-US')} points and ${totalSegs.toLocaleString('en-US')} scan rays, built in ${genMs.toFixed(0)} ms.`;
+}
+build(1);
+
+// ---------------------------------------------------------------------------
+// State, input, frame
+// ---------------------------------------------------------------------------
+// speed scales the timeline; vortex scales the shot's twist (0 = no vortex, the default under reduced motion).
+const state = { t: 0, paused: false, speed: 1, vortex: 1, twist: 0, yaw: 0, pitch: 0, yawT: 0, pitchT: 0, drag: null, fps: 0, shot: null };
+const v3 = new THREE.Vector3(), tmpA = [0, 0, 0];
+
+function pose(t) {
+  const sh = shotAt(t);
+  const cam = toWorld(sh.s, sh.u, groundH(sh.s, sh.u) + sh.h, [0, 0, 0]);
+  const tgt = toWorld(sh.ts, sh.tu, groundH(sh.ts, sh.tu) + sh.th, [0, 0, 0]);
+  camera.position.set(cam[0], cam[1], cam[2]);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(tgt[0], tgt[1], tgt[2]);
+  camera.rotateY(state.yaw);
+  camera.rotateX(state.pitch);
+  camera.updateMatrixWorld(true);
+  // vortex axis: through the camera and the far end of the visible track
+  const vp = toWorld(sh.s + sh.cs, 0, groundH(sh.s + sh.cs, 0) + 1.0, tmpA);
+  v3.set(vp[0], vp[1], vp[2]).applyMatrix4(camera.matrixWorldInverse);
+  const cx = v3.x / -v3.z, cy = v3.y / -v3.z;
+  const H = renderer.domElement.height;
+  const px = H / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+  state.twist = sh.twist * state.vortex;
+  for (const m of mats) {
+    m.uniforms.uTwist.value = state.twist;
+    m.uniforms.uCenter.value.set(cx, cy);
+    m.uniforms.uTime.value = t;
+    m.uniforms.uPx.value = px;
+  }
+  streakMat.uniforms.uStreak.value = sh.streak;
+  scanMat.uniforms.uGlow.value = sh.glow;
+  // Points add up, so a thinner cloud is dimmer; scale the scan gain back up (no change at full density).
+  scanMat.uniforms.uGain.value = sh.gain / density;
+  dustMat.uniforms.uCam.value.copy(camera.position);
+  dustMat.uniforms.uPR.value = renderer.getPixelRatio();
+  state.shot = sh;
+  return sh;
+}
+function status() {
+  const sh = state.shot;
+  return `t=${state.t.toFixed(2)} shot=${sh.name} s=${sh.s.toFixed(1)} twist=${state.twist.toFixed(2)} points=${totalPoints} streaks=${totalSegs} paused=${state.paused} look=${state.yawT.toFixed(2)},${state.pitchT.toFixed(2)}`;
+}
+function drawAt(t) {
+  state.t = t;
+  setPaused(true);
+  pose(t);
+  renderer.render(scene, camera);
+  updateHud();
+  return status();
+}
+function updateHud() {
+  const sh = state.shot;
+  hud.textContent =
+    `POINTCLOUD WALK  ${sh.name.toUpperCase()}${state.paused ? '  [paused]' : ''}\n` +
+    `t ${state.t.toFixed(1).padStart(5)}s   twist ${state.twist.toFixed(2)}   ${state.fps.toFixed(0)} fps\n` +
+    `${totalPoints.toLocaleString('en-US')} points · ${totalSegs.toLocaleString('en-US')} rays · built in ${genMs.toFixed(0)} ms`;
+}
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+/* ---------- input: drag to look, space to pause, R to restart ---------- */
+const hint = document.getElementById('hint');
+const pauseBtn = document.getElementById('pause');
+function touched() { hint.classList.add('gone'); }
+function setPaused(p) {
+  state.paused = p;
+  pauseBtn.setAttribute('aria-pressed', String(p));
+}
+function restart() { state.t = 0; }
+window.addEventListener('keydown', (e) => {
+  // Leave Space and R to the settings controls while one of them has focus.
+  if (e.target instanceof Element && e.target.closest('button, input, form')) return;
+  if (e.code === 'Space') { setPaused(!state.paused); e.preventDefault(); touched(); }
+  else if (e.key === 'r' || e.key === 'R') { restart(); touched(); }
+});
+const cv = renderer.domElement;
+cv.addEventListener('pointerdown', (e) => {
+  state.drag = { x: e.clientX, y: e.clientY, yaw: state.yawT, pitch: state.pitchT };
+  cv.setPointerCapture(e.pointerId); cv.classList.add('dragging');
+  touched();
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!state.drag) return;
+  const k = 1.6 / window.innerHeight;
+  state.yawT = THREE.MathUtils.clamp(state.drag.yaw - (e.clientX - state.drag.x) * k, -0.45, 0.45);
+  state.pitchT = THREE.MathUtils.clamp(state.drag.pitch - (e.clientY - state.drag.y) * k, -0.3, 0.3);
+});
+const endDrag = () => { state.drag = null; cv.classList.remove('dragging'); };
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+
+/* ---------- panel ---------- */
+const menu = document.getElementById('menu');
+const panel = document.getElementById('panel');
+panel.addEventListener('submit', (e) => e.preventDefault());
+menu.addEventListener('click', () => {
+  const open = panel.hidden;
+  panel.hidden = !open;
+  menu.setAttribute('aria-expanded', String(open));
+  touched();
+});
+pauseBtn.addEventListener('click', () => setPaused(!state.paused));
+document.getElementById('restart').addEventListener('click', restart);
+
+const densityButtons = [...panel.querySelectorAll('[data-density]')];
+for (const b of densityButtons) {
+  b.addEventListener('click', () => {
+    for (const o of densityButtons) o.setAttribute('aria-pressed', String(o === b));
+    const D = Number(b.dataset.density);
+    if (D !== density) build(D);
+  });
+}
+
+function slider(id, fmt, onChange) {
+  const input = document.getElementById(id);
+  const out = document.getElementById(`${id}-v`);
+  const set = (v) => { input.value = String(v); out.textContent = fmt(v); onChange(v); };
+  input.addEventListener('input', () => set(Number(input.value)));
+  return set;
+}
+slider('speed', (v) => `${v.toFixed(2)}×`, (v) => { state.speed = v; });
+const setVortex = slider('vortex', (v) => `${v.toFixed(2)}×`, (v) => { state.vortex = v; });
+// Reduced motion: no automatic vortex. The slider can still turn it back on.
+const applyMotionPref = () => setVortex(reduceMotion.matches ? 0 : 1);
+reduceMotion.addEventListener('change', applyMotionPref);
+applyMotionPref();
+
+/* ---------- loop ---------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (dt > 0) state.fps += (1 / dt - state.fps) * 0.08;
+  if (!state.paused) state.t += dt * state.speed;
+  if (!state.drag) { state.yawT *= Math.pow(0.25, dt); state.pitchT *= Math.pow(0.25, dt); }
+  const e = 1 - Math.pow(0.002, dt);
+  state.yaw += (state.yawT - state.yaw) * e;
+  state.pitch += (state.pitchT - state.pitch) * e;
+  pose(state.t);
+  renderer.render(scene, camera);
+  updateHud();
+  requestAnimationFrame(frame);
+}
+pose(0);
+updateHud();
+requestAnimationFrame(frame);
+
+window.__app = {
+  drawAt,
+  status: () => status(),
+  play: () => { setPaused(false); return status(); },
+  info: () => ({ counts: world.counts, points: totalPoints, streaks: totalSegs, genMs: Math.round(genMs), cycle: CYCLE }),
+};
+</script>
+</body>
+</html>
