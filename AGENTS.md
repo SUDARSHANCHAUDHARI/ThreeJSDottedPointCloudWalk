@@ -2,7 +2,7 @@
 
 ## Scope
 
-DottedPointCloudWalk is a single static page, `index.html`, with no build step and no assets: every point is generated in the page. Node checks live in `checks/`. Its runtime is three.js r170 (ES modules from jsDelivr through an import map, pinned to an exact version) and Google Fonts. A Python terminal version of the same piece lives in its own folder, `PythonProjects/DottedPointCloudWalk/pointcloud_walk.py`. Do not add a framework, bundler, backend or analytics unless the project owner explicitly asks.
+DottedPointCloudWalk is a single static page, `index.html`, with no build step and no assets: every point is generated in the page. Node checks live in `checks/`. Its runtime is three.js r170 (ES modules from jsDelivr through an import map, pinned to an exact version) and Google Fonts. A Python terminal version of the same piece lives in its own folder, `PythonProjects/DottedPointCloudWalkTerminal/pointcloud_walk.py`. Do not add a framework, bundler, backend or analytics unless the project owner explicitly asks.
 
 ## Behavior contracts
 
