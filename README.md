@@ -1,10 +1,10 @@
-# DottedPointCloudWalk
+# ThreeJSDottedPointCloudWalk
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
 > A walk down a forest path that looks 3D-scanned, three million points of grey-white and green on black, where the far end of the path twists into a vortex and lets go, rendered live with three.js.
 
-DottedPointCloudWalk is a single-page WebGL piece. A forest track, its trees, bushes, grass and leaf litter are all generated from fixed seeds and drawn only as points and thin scan rays, like a laser scan of a real place. The camera walks the path, the world ahead winds into a spiral and unwinds, then the view cuts to a tunnel with light at the end and a raised view from the verge. It is for anyone who wants to wander through a point cloud in a browser.
+ThreeJSDottedPointCloudWalk is a single-page WebGL piece. A forest track, its trees, bushes, grass and leaf litter are all generated from fixed seeds and drawn only as points and thin scan rays, like a laser scan of a real place. The camera walks the path, the world ahead winds into a spiral and unwinds, then the view cuts to a tunnel with light at the end and a raised view from the verge. It is for anyone who wants to wander through a point cloud in a browser.
 
 ## Overview
 
@@ -27,8 +27,8 @@ Nothing is modelled or loaded: the page builds about 3,000,000 points and 23,000
 Open the page through any static file server:
 
 ```sh
-git clone https://github.com/SUDARSHANCHAUDHARI/DottedPointCloudWalk.git
-cd DottedPointCloudWalk
+git clone https://github.com/SUDARSHANCHAUDHARI/ThreeJSDottedPointCloudWalk.git
+cd ThreeJSDottedPointCloudWalk
 python3 -m http.server 8080
 # open http://localhost:8080
 ```
