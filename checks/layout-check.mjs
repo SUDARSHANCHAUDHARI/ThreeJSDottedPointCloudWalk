@@ -1,6 +1,6 @@
 // Known-answer check for the seeded forest layout in index.html.
 // It cuts the page's own JavaScript (the "Deterministic helpers" section up to "Shaders") out of the file and runs it.
-// The expected numbers come from the independent Python port (PythonProjects/DottedPointCloudWalk/pointcloud_walk.py),
+// The expected numbers come from the independent Python port (PythonProjects/PythonDottedPointCloudWalkTerminal/pointcloud_walk.py),
 // which promises the same trees, bushes and path from the same seeds:
 // 1. mulberry32(1337) and hash3 give the same values bit for bit.
 // 2. noise3 and the ground height agree to 1e-12.
