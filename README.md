@@ -1,10 +1,20 @@
 # ThreeJSDottedPointCloudWalk
 
+**Live demo:** https://pointcloudwalk.sudarshantechlabs.com
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
 > A walk down a forest path that looks 3D-scanned, three million points of grey-white and green on black, where the far end of the path twists into a vortex and lets go, rendered live with three.js.
 
 ThreeJSDottedPointCloudWalk is a single-page WebGL piece. A forest track, its trees, bushes, grass and leaf litter are all generated from fixed seeds and drawn only as points and thin scan rays, like a laser scan of a real place. The camera walks the path, the world ahead winds into a spiral and unwinds, then the view cuts to a tunnel with light at the end and a raised view from the verge. It is for anyone who wants to wander through a point cloud in a browser.
+
+## Screenshots
+
+![ThreeJSDottedPointCloudWalk screenshot 1](screenshots/screenshot-1.jpg)
+![ThreeJSDottedPointCloudWalk screenshot 2](screenshots/screenshot-2.jpg)
+![ThreeJSDottedPointCloudWalk screenshot 3](screenshots/screenshot-3.jpg)
+![ThreeJSDottedPointCloudWalk screenshot 4](screenshots/screenshot-4.jpg)
+![ThreeJSDottedPointCloudWalk screenshot 5](screenshots/screenshot-5.jpg)
 
 ## Overview
 
@@ -52,6 +62,22 @@ Requirements: a current browser with WebGL 2 and an internet connection. three.j
 - HTML and CSS, no framework and no build step
 - Fonts: Chakra Petch and IBM Plex Mono from Google Fonts
 - Node checks: three.js r170 (MIT), fetched into `checks/vendor/` and not committed
+
+## Deployment
+
+Deployed to **Cloudflare Pages**, connected to this GitHub repo, at
+**https://pointcloudwalk.sudarshantechlabs.com**. Every push to `main` deploys automatically.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | (empty, there is no build) |
+| Build output directory | `/` |
+
+`_headers` adds the security headers. There is no `_redirects`: it is one page with no routes.
+
+**Visit counter.** `functions/api/visits.js` is a Cloudflare Pages Function at `/api/visits` (GET reads, POST adds one). The page counts one visit per browser per day and shows the total in the top-right corner. The count is stored in the shared D1 database `sudarshantechlabs-visits`, bound to the Pages project as `DB`, in the row `pointcloudwalk`; the table creates itself. Without the binding, or on a local server, the counter simply stays hidden.
 
 ## License
 
