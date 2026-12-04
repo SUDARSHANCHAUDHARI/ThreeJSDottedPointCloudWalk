@@ -45,7 +45,7 @@ node control-swirl.mjs     # exit 1: a swirl without the depth fade
 
 `layout-check.mjs` and `shot-check.mjs` run the page's own code, cut out of `index.html`. `swirl-check.mjs` holds a JavaScript copy of the GLSL and fails if the page's `swirl()` changes; update the copy and `SWIRL_GLSL` together, then re-run it and its control.
 
-A shader or WebGL error does not show up in these checks. It only appears in the browser console, so serve the folder (`python3 -m http.server`) and ask the owner to confirm the render. Do not use browser automation, screenshots, recordings or traces unless the project owner explicitly authorizes that exact action in the current request. When it is authorized, render chosen frames with `window.__app.drawAt(t)`.
+A shader or WebGL error does not show up in these checks. It only appears in the browser console, so serve the folder (`python3 -m http.server -b 127.0.0.1`) and ask the owner to confirm the render. The bind address is not optional: `http.server` listens on every interface by default and serves dot-directories, so without it anyone on the same network can read the whole repository folder, generated local state and caches included. Do not use browser automation, screenshots, recordings or traces unless the project owner explicitly authorizes that exact action in the current request. When it is authorized, render chosen frames with `window.__app.drawAt(t)`.
 
 ## Repository safety
 
